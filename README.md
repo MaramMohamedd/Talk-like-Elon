@@ -1,1 +1,0 @@
-AI Platforms Final project  
