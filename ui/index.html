@@ -1,0 +1,140 @@
+<!--
+  HOW TO RUN
+  1. Start the API in Codespaces:  uvicorn app.main:app --host 0.0.0.0 --port 8000
+  2. In the Ports tab, set port 8000 to Public.
+  3. Serve this folder:  python -m http.server 3000 --directory ui
+     Set port 3000 to Public and open its URL.
+     (Or open this file on your own computer after setting API_URL in config.js.)
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talk Like Elon</title>
+<style>
+  body { font-family: system-ui, sans-serif; background:#0f1115; color:#e8e8ea; margin:0; }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px; }
+  h1 { margin-bottom: 4px; }
+  .sub { color:#9aa0a6; margin-top:0; }
+  textarea { width:100%; box-sizing:border-box; min-height:100px; padding:10px; border-radius:8px;
+             border:1px solid #333; background:#181b21; color:inherit; font-size:16px; }
+  .row { display:flex; gap:16px; flex-wrap:wrap; margin:12px 0; }
+  .row label { display:flex; flex-direction:column; flex:1; min-width:160px; font-size:14px; color:#bbb; }
+  input[type=number] { padding:6px; border-radius:6px; border:1px solid #333; background:#181b21; color:inherit; }
+  button { padding:10px 20px; border:0; border-radius:8px; background:#3b82f6; color:#fff;
+           font-size:16px; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:wait; }
+  #answer, #error { margin-top:20px; padding:14px; border-radius:8px; white-space:pre-wrap; display:none; }
+  #answer { background:#181b21; border:1px solid #333; }
+  #error  { background:#3a1518; border:1px solid #7f1d1d; color:#fca5a5; }
+  #meta { color:#9aa0a6; font-size:14px; margin-top:8px; }
+  #status { font-size:13px; }
+  .ok { color:#4ade80; } .bad { color:#f87171; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Talk Like Elon</h1>
+  <p class="sub">A fine-tuned small LLM that imitates Elon Musk's interview style.
+     It is an AI imitation and can invent things he never said.</p>
+  <p id="status">API: checking…</p>
+
+  <textarea id="question" maxlength="2000" placeholder="What do you think about Mars?"></textarea>
+
+  <div class="row">
+    <label>max_new_tokens: <b id="mntVal">128</b>
+      <input type="range" id="mnt" min="1" max="512" value="128"></label>
+    <label>temperature: <b id="tempVal">0.7</b>
+      <input type="range" id="temp" min="0" max="1.5" step="0.05" value="0.7"></label>
+    <label>seed (optional)
+      <input type="number" id="seed" placeholder="e.g. 42"></label>
+  </div>
+
+  <button id="send">Ask</button>
+
+  <div id="error"></div>
+  <div id="answer"></div>
+  <div id="meta"></div>
+</main>
+
+<script src="config.js"></script>
+<script>
+  function apiBase() {
+    let u = (window.API_URL || "").trim();
+    if (!u && location.hostname.endsWith(".app.github.dev")) {
+      u = location.origin.replace(/-\d+\.app\.github\.dev$/, "-8000.app.github.dev");
+    }
+    return (u || "http://localhost:8000").replace(/\/$/, "");
+  }
+  const API = apiBase();
+  const $ = id => document.getElementById(id);
+
+  $("mnt").oninput  = e => $("mntVal").textContent  = e.target.value;
+  $("temp").oninput = e => $("tempVal").textContent = e.target.value;
+
+  function showError(msg) {
+    $("error").textContent = msg; $("error").style.display = "block";
+    $("answer").style.display = "none"; $("meta").textContent = "";
+  }
+
+  async function checkHealth() {
+    try {
+      const r = await fetch(API + "/health");
+      if (!r.ok) throw new Error();
+      $("status").innerHTML = 'API: <span class="ok">online</span> (' + API + ')';
+    } catch {
+      $("status").innerHTML = 'API: <span class="bad">not reachable</span> (' + API + ')';
+    }
+  }
+  checkHealth();
+
+  $("send").onclick = async () => {
+    const question = $("question").value.trim();
+    $("error").style.display = "none";
+    if (!question) return showError("Please type a question first.");
+
+    const body = {
+      question,
+      max_new_tokens: parseInt($("mnt").value, 10),
+      temperature: parseFloat($("temp").value),
+    };
+    if ($("seed").value !== "") body.seed = parseInt($("seed").value, 10);
+
+    $("send").disabled = true;
+    $("send").textContent = "Thinking… (CPU, can take 10–60 s)";
+    $("answer").style.display = "none"; $("meta").textContent = "";
+
+    try {
+      const res = await fetch(API + "/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        let detail = "";
+        try {
+          const j = await res.json();
+          detail = Array.isArray(j.detail) ? j.detail.map(d => d.msg).join("; ") : (j.detail || "");
+        } catch {}
+        throw new Error("API error " + res.status + (detail ? ": " + detail : ""));
+      }
+      const data = await res.json();
+      $("answer").textContent = data.answer;
+      $("answer").style.display = "block";
+      $("meta").textContent = "Latency: " + data.latency_ms + " ms";
+    } catch (err) {
+      if (err instanceof TypeError) {
+        showError("Cannot reach the API at " + API +
+          ". Check that the server is running and port 8000 is set to Public.");
+      } else {
+        showError(err.message);
+      }
+    } finally {
+      $("send").disabled = false;
+      $("send").textContent = "Ask";
+    }
+  };
+</script>
+</body>
+</html>

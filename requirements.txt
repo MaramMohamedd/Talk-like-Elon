@@ -1,0 +1,7 @@
+--extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+--prefer-binary
+fastapi
+uvicorn[standard]
+pydantic>=2
+llama-cpp-python
+huggingface_hub
